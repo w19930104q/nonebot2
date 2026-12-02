@@ -45,6 +45,7 @@ def store_matcher(matcher: type[Matcher]) -> None:
     """
     # only store the matcher defined when plugin loading
     if plugin := _current_plugin.get():
+        matcher._plugin_generation = plugin.generation
         plugin.matcher.add(matcher)
 
 

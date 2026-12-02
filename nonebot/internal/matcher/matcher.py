@@ -155,6 +155,9 @@ class Matcher(metaclass=MatcherMeta):
     expire_time: ClassVar[datetime | None] = None
     """事件响应器过期时间点"""
 
+    _plugin_generation: ClassVar[int | None] = None
+    """创建时所属插件的代数，用于停用后拒绝旧处理写入"""
+
     _default_state: ClassVar[T_State] = {}
     """事件响应器默认状态"""
 
@@ -323,12 +326,28 @@ class Matcher(metaclass=MatcherMeta):
 
         matchers[priority].append(NewMatcher)
 
+        # Track matcher in plugin for lifecycle management
+        if NewMatcher._source and NewMatcher._source.plugin_id:
+            from nonebot.plugin import get_plugin
+
+            if _plugin := get_plugin(NewMatcher._source.plugin_id):
+                NewMatcher._plugin_generation = _plugin.generation
+                _plugin.matcher.add(NewMatcher)
+
         return NewMatcher  # type: ignore
 
     @classmethod
     def destroy(cls) -> None:
         """销毁当前的事件响应器"""
-        matchers[cls.priority].remove(cls)
+        try:
+            matchers[cls.priority].remove(cls)
+        except ValueError:
+            pass
+        if cls._source and cls._source.plugin_id:
+            from nonebot.plugin import get_plugin
+
+            if _plugin := get_plugin(cls._source.plugin_id):
+                _plugin.matcher.discard(cls)
 
     @classproperty
     def plugin(cls) -> "Plugin | None":
@@ -547,6 +566,20 @@ class Matcher(metaclass=MatcherMeta):
         return _decorator
 
     @classmethod
+    def _check_plugin_alive(cls) -> bool:
+        """检查当前 Matcher 所属插件是否仍然存活且代数匹配。"""
+        if cls._plugin_generation is None:
+            return True
+        if cls._source is None or cls._source.plugin_id is None:
+            return True
+        from nonebot.plugin import get_plugin
+
+        plugin = get_plugin(cls._source.plugin_id)
+        if plugin is None:
+            return False
+        return plugin.generation == cls._plugin_generation
+
+    @classmethod
     async def send(
         cls,
         message: str | Message | MessageSegment | MessageTemplate,
@@ -559,6 +592,12 @@ class Matcher(metaclass=MatcherMeta):
             kwargs: {ref}`nonebot.adapters.Bot.send` 的参数，
                 请参考对应 adapter 的 bot 对象 api
         """
+        if not cls._check_plugin_alive():
+            logger.warning(
+                f"Matcher {cls} belongs to a disabled/reloaded plugin, "
+                f"skipping message send"
+            )
+            raise FinishedException
         bot = current_bot.get()
         event = current_event.get()
         if isinstance(message, MessageTemplate):
@@ -598,6 +637,8 @@ class Matcher(metaclass=MatcherMeta):
             kwargs: {ref}`nonebot.adapters.Bot.send` 的参数，
                 请参考对应 adapter 的 bot 对象 api
         """
+        if not cls._check_plugin_alive():
+            raise FinishedException
         try:
             matcher = current_matcher.get()
         except Exception:
@@ -623,6 +664,8 @@ class Matcher(metaclass=MatcherMeta):
             kwargs: {ref}`nonebot.adapters.Bot.send` 的参数，
                 请参考对应 adapter 的 bot 对象 api
         """
+        if not cls._check_plugin_alive():
+            raise FinishedException
         try:
             matcher = current_matcher.get()
             key = matcher.get_target()
@@ -654,6 +697,8 @@ class Matcher(metaclass=MatcherMeta):
             kwargs: {ref}`nonebot.adapters.Bot.send` 的参数，
                 请参考对应 adapter 的 bot 对象 api
         """
+        if not cls._check_plugin_alive():
+            raise FinishedException
         matcher = current_matcher.get()
         arg_key = ARG_KEY.format(key=key)
         matcher.set_target(arg_key)
@@ -679,6 +724,8 @@ class Matcher(metaclass=MatcherMeta):
             kwargs: {ref}`nonebot.adapters.Bot.send` 的参数，
                 请参考对应 adapter 的 bot 对象 api
         """
+        if not cls._check_plugin_alive():
+            raise FinishedException
         matcher = current_matcher.get()
         receive_key = RECEIVE_KEY.format(id=id)
         matcher.set_target(receive_key)
