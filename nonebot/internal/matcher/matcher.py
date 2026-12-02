@@ -137,6 +137,8 @@ class Matcher(metaclass=MatcherMeta):
     """事件响应器类"""
 
     _source: ClassVar[MatcherSource | None] = None
+    _child_matchers: ClassVar[set[type["Matcher"]]]
+    _destroy_hooks: ClassVar[list[Callable[[type["Matcher"]], None]]] = []
 
     type: ClassVar[str] = ""
     """事件响应器类型"""
@@ -172,6 +174,10 @@ class Matcher(metaclass=MatcherMeta):
         MatcherParam,
         DefaultParam,
     )
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        cls._child_matchers = set()
 
     def __init__(self):
         self.remain_handlers: list[Dependent[Any]] = self.handlers.copy()
@@ -328,7 +334,17 @@ class Matcher(metaclass=MatcherMeta):
     @classmethod
     def destroy(cls) -> None:
         """销毁当前的事件响应器"""
+        for child in list(cls._child_matchers):
+            child.destroy()
+        cls._child_matchers.clear()
         matchers[cls.priority].remove(cls)
+        for hook in cls._destroy_hooks:
+            hook(cls)
+
+    @classmethod
+    def add_destroy_hook(cls, hook: Callable[[type["Matcher"]], None]) -> None:
+        """注册一个在事件响应器销毁时调用的钩子函数"""
+        cls._destroy_hooks.append(hook)
 
     @classproperty
     def plugin(cls) -> "Plugin | None":
@@ -910,7 +926,7 @@ class Matcher(metaclass=MatcherMeta):
                 bot, event, stack, dependency_cache
             )
 
-            self.new(
+            new_matcher = self.new(
                 type_,
                 Rule(),
                 permission,
@@ -924,13 +940,14 @@ class Matcher(metaclass=MatcherMeta):
                 default_type_updater=self.__class__._default_type_updater,
                 default_permission_updater=self.__class__._default_permission_updater,
             )
+            self.__class__._child_matchers.add(new_matcher)
         elif isinstance(exc, PausedException):
             type_ = await self.update_type(bot, event, stack, dependency_cache)
             permission = await self.update_permission(
                 bot, event, stack, dependency_cache
             )
 
-            self.new(
+            new_matcher = self.new(
                 type_,
                 Rule(),
                 permission,
@@ -944,3 +961,4 @@ class Matcher(metaclass=MatcherMeta):
                 default_type_updater=self.__class__._default_type_updater,
                 default_permission_updater=self.__class__._default_permission_updater,
             )
+            self.__class__._child_matchers.add(new_matcher)
