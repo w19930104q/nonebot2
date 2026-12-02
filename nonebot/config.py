@@ -481,6 +481,19 @@ class Config(BaseSettings):
         ```
     """
 
+    event_dedup_ttl: timedelta = timedelta(minutes=5)
+    """事件去重窗口时长。
+
+    在 WebSocket 连接断开重连后，平台可能补发历史事件。
+    该配置项控制已提交事件的去重保留时长，
+    在此窗口内的重复事件将被忽略。
+
+    用法:
+        ```conf
+        EVENT_DEDUP_TTL=[-][DD]D[,][HH:MM:]SS[.ffffff]
+        EVENT_DEDUP_TTL=[±]P[DD]DT[HH]H[MM]M[SS]S  # ISO 8601
+        ```
+    """
     # adapter configs
     # adapter configs are defined in adapter/config.py
 
