@@ -11,6 +11,8 @@ from typing import (  # noqa: UP035
     TypeVar,
     overload,
 )
+import json
+import hashlib
 
 from nonebot.compat import custom_validation, type_validate_python
 
@@ -90,6 +92,13 @@ class MessageSegment(abc.ABC, Generic[TM]):
 
     def copy(self) -> Self:
         return deepcopy(self)
+
+    def to_dict(self) -> dict[str, Any]:
+        """将消息段序列化为字典，保留类型与数据的完整身份。
+
+        跨适配器转发时，调用此方法可确保消息段类型和数据不丢失。
+        """
+        return {"type": self.type, "data": deepcopy(self.data)}
 
     @abc.abstractmethod
     def is_text(self) -> bool:
@@ -405,6 +414,35 @@ class Message(list[TMS], abc.ABC):
     def copy(self) -> Self:
         """深拷贝消息"""
         return deepcopy(self)
+
+    def to_list(self) -> list[dict[str, Any]]:
+        """将消息序列化为字典列表。
+
+        每个字典包含 `type` 和 `data` 字段，完整保留消息段身份。
+        用于跨适配器转发时避免消息段类型与数据丢失。
+        """
+        return [seg.to_dict() for seg in self]
+
+    def get_message_id(self) -> str:
+        """获取消息唯一标识。
+
+        基于消息内容生成稳定的消息 ID，用于引用回复等场景。
+        """
+        raw = json.dumps(self.to_list(), sort_keys=True, ensure_ascii=False, default=str)
+        return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+    @classmethod
+    def from_list(cls, segments: list[dict[str, Any]]) -> Self:
+        """从字典列表重建消息。
+
+        用于跨适配器接收时根据序列化数据重建消息，
+        保留原始消息段的类型与数据身份。
+        """
+        seg_class = cls.get_segment_class()
+        return cls(
+            seg_class(type=seg["type"], data=seg.get("data", {}))
+            for seg in segments
+        )
 
     def include(self, *types: str) -> Self:
         """过滤消息

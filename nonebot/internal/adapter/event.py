@@ -64,6 +64,18 @@ class Event(abc.ABC, BaseModel):
         """获取事件主体 id 的方法，通常是用户 id 。"""
         raise NotImplementedError
 
+    def get_user_display_name(self) -> str:
+        """获取事件主体显示名称的方法。
+
+        默认回退到 `get_user_id()`。适配器应重写此方法以返回用户昵称或备注名。
+        """
+        return self.get_user_id()
+
+    def get_message_id(self) -> str:
+        """获取消息 ID 的方法。"""
+        message = self.get_message()
+        return message.get_message_id() if hasattr(message, 'get_message_id') else ''
+
     @abc.abstractmethod
     def get_session_id(self) -> str:
         """获取会话 id 的方法，用于判断当前事件属于哪一个会话，

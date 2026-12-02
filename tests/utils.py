@@ -43,6 +43,29 @@ class FakeMessageSegment(MessageSegment["FakeMessage"]):
         return FakeMessageSegment("image", {"url": url})
 
     @staticmethod
+    def at(user_id: str):
+        return FakeMessageSegment("at", {"user_id": user_id})
+
+    @staticmethod
+    def button(text: str, action: str, params: dict | None = None):
+        return FakeMessageSegment("button", {
+            "text": text,
+            "action": action,
+            "params": params or {},
+        })
+
+    @staticmethod
+    def card(title: str, content: "FakeMessage | None" = None):
+        return FakeMessageSegment("card", {
+            "title": title,
+            "content": content or FakeMessage(),
+        })
+
+    @staticmethod
+    def reply(message_id: str):
+        return FakeMessageSegment("reply", {"message_id": message_id})
+
+    @staticmethod
     def nested(content: "FakeMessage"):
         return FakeMessageSegment("node", {"content": content})
 
@@ -82,6 +105,7 @@ def make_fake_event(
     _session_id: str | None = "test",
     _message: Message | None = None,
     _to_me: bool = True,
+    _user_display_name: str | None = None,
     **fields,
 ) -> type[Event]:
     Base = _base or Event
@@ -104,6 +128,12 @@ def make_fake_event(
             if _user_id is not None:
                 return _user_id
             raise NotImplementedError
+
+        @override
+        def get_user_display_name(self) -> str:
+            if _user_display_name is not None:
+                return _user_display_name
+            return super().get_user_display_name()
 
         @override
         def get_session_id(self) -> str:
